@@ -2,6 +2,7 @@ import logging
 import os
 import secrets
 import time
+import threading
 from datetime import timedelta
 from urllib.parse import urlparse
 
@@ -1776,6 +1777,18 @@ def refresh_cache():
     )
 
     cp_cache.initialised = True
+
+    # Endpoints are not reloaded here; keep the last endpoint timing.
+    previous = getattr(cp_env.current_state(), "load_timings", None) or {}
+    pending = getattr(cp_env.current_state(), "pending_timings", None)
+    if pending is not None:
+        for step in previous.get("steps", []):
+            if step.get("label") == "Profiled endpoints":
+                kept = dict(step)
+                kept["label"] = "Profiled endpoints (not reloaded)"
+                pending["steps"].append(kept)
+                break
+
     cp_cache.last_refresh = time.strftime(
         "%d-%m-%Y %H:%M:%S"
     )
@@ -1785,6 +1798,50 @@ def refresh_cache():
 
     return redirect("/")
 
+_endpoint_refresh_lock = threading.Lock()
+
+
+@app.route("/refresh-endpoints", methods=["POST"])
+@login_required
+def refresh_endpoints():
+    expected = session.get("_csrf", "")
+    sent = request.form.get("csrf_token", "")
+    if not expected or not secrets.compare_digest(sent, expected):
+        abort(400)
+    if getattr(current_user, "role", None) != "Admin":
+        abort(403)
+    if not _endpoint_refresh_lock.acquire(blocking=False):
+        logger.info("Endpoint refresh already running; request ignored.")
+        return redirect(url_for("home"))
+    try:
+        logger.info("Refreshing profiled endpoints...")
+        state = cp_env.current_state()
+        start = time.perf_counter()
+        try:
+            preload_endpoint_data()
+        except Exception:
+            # preload_endpoint_data() only replaces the cache after a
+            # successful load, so the previous data and timings are kept.
+            logger.warning(
+                "Endpoint refresh failed; keeping the previously "
+                "loaded data."
+            )
+        else:
+            # Endpoint, guest and attribute data from the REST API
+            # reloads on next use.
+            state.endpoint_cache = None
+            state.guest_cache = None
+            state.attribute_catalog_cache = None
+            _update_timing_step(
+                "Profiled endpoints",
+                time.perf_counter() - start,
+                f"{len(state.fingerprint_cache or {}):,} endpoints "
+                f"(last refreshed {time.strftime('%d-%m-%Y %H:%M:%S')})",
+            )
+            logger.info("Endpoint refresh complete.")
+    finally:
+        _endpoint_refresh_lock.release()
+    return redirect(url_for("home"))
 
 @app.route("/service/<int:id>")
 @login_required
@@ -1868,6 +1925,26 @@ def _finish_timings():
         pending["kind"],
         pending["total"],
     )
+
+def _update_timing_step(label, seconds, detail):
+    """
+    Replace one step in the last completed load's timings and keep
+    the other steps. The total is adjusted by the difference.
+    """
+    timings = getattr(cp_env.current_state(), "load_timings", None)
+    if not timings:
+        return
+    new_step = {"label": label, "detail": detail, "seconds": seconds}
+    steps = timings.setdefault("steps", [])
+    for index, existing in enumerate(steps):
+        if existing.get("label") == label:
+            old_seconds = existing.get("seconds") or 0
+            steps[index] = new_step
+            break
+    else:
+        old_seconds = 0
+        steps.append(new_step)
+    timings["total"] = (timings.get("total") or 0) - old_seconds + seconds
 
 # -------------------------------------------------
 # Check for a newer release on GitHub

@@ -4,9 +4,14 @@ __pycache__/
 *.pyo
 *.pyd
 
+# Keep regression tests in Git
+!tests/
+!tests/test_*.py
+
 # test scripts and other copies
-test_*.py
 *copy*
+test_scripts/*
+
 templates/*copy*
 
 # Virtual Environments
