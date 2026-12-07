@@ -203,7 +203,7 @@ Dependency-based detection of unused Enforcement Profiles, Enforcement Policies,
 
 ### Endpoint Profiling
 
-Endpoint profiling (hostname, device category, family, name and type, MAC vendor, IPv4 address) is loaded from ClearPass PostgreSQL at startup. In the reference environment this took about 0.08 seconds, compared with about 74 seconds through the REST API.
+Endpoint profiling (hostname, device category, family, name and type, MAC vendor, IPv4 address) is loaded from ClearPass PostgreSQL at startup. Profiled endpoint data can also be refreshed independently from the dashboard by administrators. In the reference environment this took about 0.08 seconds, compared with about 74 seconds through the REST API.
 
 ---
 
@@ -293,7 +293,21 @@ To change connection settings, use **Manage environments**. You do not need to e
 
 ## Refreshing Data
 
-**Refresh Services** rebuilds the active environment's data from ClearPass: health, Services, Hit Counts, Roles, reference caches, Unused Objects and the Impact Analysis lookup. Other environments are not affected.
+**Refresh Services** reloads the active environment's ClearPass configuration,
+including Services, Hit Counts, Roles, reference caches, Unused Objects and
+Impact Analysis data.
+
+Profiled endpoints are not reloaded during a service refresh, improving
+performance in environments with large endpoint databases.
+
+Administrators can use **Refresh Profiled Endpoints** on the dashboard to
+reload endpoint profiling data independently.
+
+Refresh operations preserve existing cached data if loading fails.
+Other ClearPass environments remain unaffected.
+
+The dashboard also provides loading statistics, including the time taken
+to refresh profiled endpoints.
 
 ---
 
@@ -343,6 +357,22 @@ clearpass-policy-visualiser
 ---
 
 ## Changelog
+
+### v1.7.3
+
+#### Performance and Refresh
+- Added administrator-controlled **Refresh Profiled Endpoints**.
+- Refresh Services no longer reloads endpoint profiling data.
+- Improved refresh timing visibility while preserving existing loading statistics.
+- Prevented overlapping endpoint refresh operations.
+
+#### Reliability
+- Preserved previously cached endpoint data when a refresh fails.
+- Improved multi-environment cache isolation and failure handling.
+
+#### Regression Testing
+- Added 21 offline regression tests covering endpoint refresh, cache behaviour,
+  environment isolation, concurrency and failure recovery.
 
 ### v1.7.2
 - Native runs started with python app.py now use the Waitress server and the same protected startup as python server.py and Docker.
@@ -449,6 +479,6 @@ Aruba ClearPass, HPE Aruba Networking, Flask, Cytoscape.js and pyclearpass.
 
 ---
 
-**ClearPass Policy Visualiser v1.7.0**
+**ClearPass Policy Visualiser v1.7.3**
 
 Visualise. Analyse. Troubleshoot.
